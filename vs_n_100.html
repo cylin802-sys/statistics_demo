@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>二項分配 vs. 超幾何分配對照模擬器（母體數 N = 100）</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+TC:wght@400;500;700&display=swap');
+    body {
+      font-family: 'Inter', 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+      margin: 0;
+      padding: 0;
+    }
+    input[type="range"] {
+      accent-color: #2563eb;
+    }
+    .ball-cell {
+      transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease, box-shadow 0.2s ease;
+    }
+    @keyframes pulsePop {
+      0% { transform: scale(0.75); }
+      60% { transform: scale(1.18); }
+      100% { transform: scale(1); }
+    }
+    .ball-pop {
+      animation: pulsePop 0.28s ease-out forwards;
+    }
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- =====================================================================
+       頂部標題列與快速教學情境按鈕
+       ===================================================================== -->
+  <header class="bg-white border-b border-slate-200 px-3.5 py-2.5 sm:px-5 sm:py-3 shadow-2xs sticky top-0 z-30">
+    <div class="max-w-7xl mx-auto flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5">
+      <div>
+        <div class="flex items-center gap-2 flex-wrap">
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+            二項分配 vs. 超幾何分配對照模擬器（母體數 N = 100）
+          </h1>
+          <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-800 border border-blue-200">
+            取後放回 vs. 取後不放回
+          </span>
+        </div>
+        <p class="text-xs text-slate-500 mt-0.5">
+          固定母體 <strong class="text-slate-700 font-mono">N = 100</strong>，比較<span class="text-orange-600 font-semibold">二項分配 B(n, p=K/N)</span> 與<span class="text-blue-600 font-semibold">超幾何分配 H(N=100, K, n)</span> 的機率分布與變異數差異。
+        </p>
+      </div>
+
+      <!-- 三組快速教學情境按鈕 -->
+      <div class="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+        <button id="preset-a" type="button" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-blue-50 text-blue-800 border border-blue-200 hover:bg-blue-100 active:bg-blue-200 transition cursor-pointer">
+          情境 A：標準對照 (K=30, n=20)
+        </button>
+        <button id="preset-b" type="button" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200 hover:bg-emerald-100 active:bg-emerald-200 transition cursor-pointer">
+          情境 B：5% 近似條件 (K=30, n=5)
+        </button>
+        <button id="preset-c" type="button" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 active:bg-amber-200 transition cursor-pointer">
+          情境 C：高抽樣比 (K=40, n=50)
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- =====================================================================
+       主內容區塊：雙欄響應式佈局
+       ===================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-4 grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- 左側主欄（7 欄）：參數設定 + 並列機率分配比較圖 + 10x10 雙模式母體網格抽樣 -->
+    <section class="lg:col-span-7 flex flex-col gap-3.5">
+
+      <!-- 1. 參數控制卡片 (N=100, K, n 與 5% 經驗法則提示) -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs p-3.5 sm:p-4 flex flex-col gap-3">
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+          <!-- 母體總數 N 鎖定標示 (佔 3 欄) -->
+          <div class="sm:col-span-3 bg-slate-900 text-white rounded-xl p-2.5 flex flex-col justify-center items-center text-center">
+            <span class="text-[11px] text-slate-300 font-medium">母體總數 (固定)</span>
+            <span class="text-xl font-mono font-bold text-amber-400 mt-0.5">N = 100</span>
+            <span class="text-[10px] text-slate-400 mt-0.5">10 × 10 有限母體</span>
+          </div>
+
+          <!-- 成功元素個數 K (佔 4.5 欄 -> 5 欄) -->
+          <div class="sm:col-span-5 bg-red-50/60 border border-red-200/80 rounded-xl p-2.5">
+            <div class="flex items-center justify-between text-xs font-bold text-red-900 mb-1.5">
+              <span>成功元素 <span class="font-serif italic">K</span>（紅球數）</span>
+              <span class="font-mono text-xs sm:text-sm text-red-700 bg-white px-2 py-0.5 rounded border border-red-200">
+                <span id="val-K">30</span> <span class="text-[11px] text-slate-500">(p=<span id="val-p">0.30</span>)</span>
+              </span>
+            </div>
+            <input id="slider-K" type="range" min="1" max="99" step="1" value="30" class="w-full h-1.5 bg-red-200 rounded-lg cursor-pointer" />
+            <div class="flex justify-between text-[10px] text-red-500 mt-1 font-mono">
+              <span>1</span>
+              <span id="lbl-fail-count">失敗球 N−K = 70</span>
+              <span>99</span>
+            </div>
+          </div>
+
+          <!-- 抽樣次數 n (佔 4 欄) -->
+          <div class="sm:col-span-4 bg-blue-50/60 border border-blue-200/80 rounded-xl p-2.5">
+            <div class="flex items-center justify-between text-xs font-bold text-blue-900 mb-1.5">
+              <span>抽樣次數 <span class="font-serif italic">n</span></span>
+              <span class="font-mono text-xs sm:text-sm text-blue-700 bg-white px-2 py-0.5 rounded border border-blue-200">
+                <span id="val-n">20</span> <span class="text-[11px] text-slate-500">(<span id="val-ratio">20%</span>)</span>
+              </span>
+            </div>
+            <input id="slider-n" type="range" min="1" max="50" step="1" value="20" class="w-full h-1.5 bg-blue-200 rounded-lg cursor-pointer" />
+            <div class="flex justify-between text-[10px] text-blue-500 mt-1 font-mono">
+              <span>1</span>
+              <span>5%門檻: n≤5</span>
+              <span>50</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 5% 經驗法則即時狀態提示橫幅 -->
+        <div id="rule-banner" class="px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 text-amber-900">
+          <div class="flex items-center gap-2">
+            <span id="rule-dot" class="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0"></span>
+            <span id="rule-text">
+              目前抽樣比例 <strong>n / N = 20.0%（&gt; 5%）</strong>：不放回效應顯著，超幾何分布明顯比二項分布更集中於期望值附近。
+            </span>
+          </div>
+          <span id="rule-badge" class="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-amber-200/80 text-amber-950 shrink-0">
+            差異明顯
+          </span>
+        </div>
+      </div>
+
+      <!-- 2. 雙分配理論機率與蒙地卡羅模擬並列比較圖 (Canvas) -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs p-3.5 sm:p-4 flex flex-col gap-2.5">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-800">
+              機率質量函數 <span class="font-serif italic">P(X = k)</span> 並列比較圖
+            </h2>
+            <p class="text-[11px] text-slate-500">
+              點擊或滑鼠懸停任一 <span class="font-serif italic">k</span> 值柱子，可檢視精確機率差值與組合公式拆解。
+            </p>
+          </div>
+
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button id="btn-mc-500" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white shadow-2xs transition cursor-pointer">
+              +500 次蒙地卡羅模擬
+            </button>
+            <button id="btn-mc-reset" type="button" class="px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 transition cursor-pointer">
+              重置模擬 (<span id="mc-count-lbl" class="font-mono font-bold">0</span>)
+            </button>
+          </div>
+        </div>
+
+        <!-- 圖表畫布區 -->
+        <div id="chart-wrap" class="relative w-full h-[275px] sm:h-[320px] bg-white border border-slate-100 rounded-xl overflow-hidden">
+          <canvas id="dist-canvas" class="w-full h-full block cursor-pointer"></canvas>
+        </div>
+      </div>
+
+      <!-- 3. 10x10 母體網格視覺化與雙模式抽樣動畫區 -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs p-3.5 sm:p-4 flex flex-col gap-3">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-bold text-slate-800">
+              10 × 10 母體網格（N = 100）雙模式抽樣動畫對照
+            </h2>
+            <p class="text-[11px] text-slate-500">
+              同步從相同母體抽出 <span class="font-mono font-bold text-slate-700">n = <span id="grid-n-lbl">20</span></span> 顆球，對照「取後放回（允許重複）」與「取後不放回（留下空缺）」。
+            </p>
+          </div>
+
+          <button id="btn-single-draw" type="button" class="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 active:bg-slate-950 text-white shadow-xs transition cursor-pointer shrink-0">
+            <span>▶ 單次抽樣比較（動畫）</span>
+          </button>
+        </div>
+
+        <!-- 並列兩個 10x10 母體網格卡片 -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <!-- 左側：取後放回 (二項分配) -->
+          <div class="bg-orange-50/40 border border-orange-200/90 rounded-xl p-2.5 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-orange-900">① 取後放回（二項分配 B）</span>
+              <span id="binom-draw-stat" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-orange-100 text-orange-900">
+                紅球 k = —
+              </span>
+            </div>
+            <div id="grid-binom" class="grid grid-cols-10 gap-1 aspect-square max-w-[270px] w-full mx-auto">
+              <!-- JS 動態生成 100 個網格球 -->
+            </div>
+            <div id="binom-draw-note" class="text-[11px] text-slate-600 text-center font-mono bg-white/80 py-1 px-2 rounded-lg border border-orange-100">
+              數字徽章代表該球被重複抽中的次數
+            </div>
+          </div>
+
+          <!-- 右側：取後不放回 (超幾何分配) -->
+          <div class="bg-blue-50/40 border border-blue-200/90 rounded-xl p-2.5 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-blue-900">② 取後不放回（超幾何分配 H）</span>
+              <span id="hyper-draw-stat" class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-900">
+                紅球 k = —
+              </span>
+            </div>
+            <div id="grid-hyper" class="grid grid-cols-10 gap-1 aspect-square max-w-[270px] w-full mx-auto">
+              <!-- JS 動態生成 100 個網格球 -->
+            </div>
+            <div id="hyper-draw-note" class="text-[11px] text-slate-600 text-center font-mono bg-white/80 py-1 px-2 rounded-lg border border-blue-100">
+              虛線空格代表已抽出不放回（絕不重複）
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右側輔助欄（5 欄）：動差與 FPC 對照看板 + 點選 k 值公式拆解卡 + 完整機率明細表 -->
+    <section class="lg:col-span-5 flex flex-col gap-3.5">
+
+      <!-- 卡片 1：統計量與有限母體校正因子 (FPC) 對照看板 -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 flex flex-col gap-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-slate-800">期望值、變異數與 FPC 對照看板</h2>
+          <span class="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200">
+            FPC = <span id="stat-fpc" class="font-bold">0.8081</span>
+          </span>
+        </div>
+
+        <!-- 並列比較表格 -->
+        <div class="overflow-hidden border border-slate-200 rounded-xl">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead>
+              <tr class="bg-slate-50 border-b border-slate-200 text-slate-600">
+                <th class="py-2 px-2.5 font-semibold">統計特徵量</th>
+                <th class="py-2 px-2 text-right font-bold text-orange-700">二項分配 B</th>
+                <th class="py-2 px-2.5 text-right font-bold text-blue-700">超幾何分配 H</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 font-mono">
+              <tr>
+                <td class="py-2 px-2.5 font-sans text-slate-700">
+                  期望值 <span class="font-serif italic">E(X) = n(K/N)</span>
+                </td>
+                <td id="stat-mean-b" class="py-2 px-2 text-right font-bold text-slate-900">6.000</td>
+                <td id="stat-mean-h" class="py-2 px-2.5 text-right font-bold text-slate-900">6.000</td>
+              </tr>
+              <tr>
+                <td class="py-2 px-2.5 font-sans text-slate-700">
+                  變異數 <span class="font-serif italic">Var(X)</span>
+                </td>
+                <td id="stat-var-b" class="py-2 px-2 text-right font-bold text-orange-700">4.200</td>
+                <td id="stat-var-h" class="py-2 px-2.5 text-right font-bold text-blue-700">3.394</td>
+              </tr>
+              <tr>
+                <td class="py-2 px-2.5 font-sans text-slate-700">
+                  標準差 <span class="font-serif italic">SD(X)</span>
+                </td>
+                <td id="stat-sd-b" class="py-2 px-2 text-right text-orange-700">2.049</td>
+                <td id="stat-sd-h" class="py-2 px-2.5 text-right text-blue-700">1.842</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- 白話教學解析框 -->
+        <div class="bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 text-[11px] text-slate-600 leading-relaxed">
+          <div class="font-bold text-slate-800 mb-0.5">
+            有限母體校正因子 <span class="font-mono text-indigo-700">FPC = (N − n) / (N − 1) = (100 − <span id="fpc-n-txt">20</span>) / 99 = <span id="fpc-val-txt">0.8081</span></span>
+          </div>
+          <span id="fpc-explain">
+            兩者的期望值完全相同（皆為 6.00），但超幾何變異數是二項變異數的 80.8%，代表不放回抽樣使結果更集中、更不容易出現極端值。
+          </span>
+        </div>
+      </div>
+
+      <!-- 卡片 2：點選 k 值精確公式與機率差值拆解卡 -->
+      <div class="bg-amber-50/80 rounded-2xl border border-amber-200 shadow-2xs p-4 flex flex-col gap-2">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-bold text-amber-950">單點機率與公式拆解（點擊長條或表格切換）</h2>
+          <span id="k-detail-badge" class="px-2.5 py-0.5 rounded-md text-xs font-mono font-bold bg-amber-200 text-amber-950">
+            k = 6
+          </span>
+        </div>
+
+        <div id="k-detail-content" class="bg-white/95 border border-amber-200/80 rounded-xl p-3 text-xs space-y-2 text-slate-700">
+          <!-- 由 JS 動態生成 -->
+        </div>
+      </div>
+
+      <!-- 卡片 3：完整機率分布明細表 -->
+      <div class="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 flex-1 flex flex-col min-h-[250px]">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-sm font-bold text-slate-800">完整機率分布明細表（k = <span id="tbl-range-lbl" class="font-mono">0 ~ 20</span>）</h2>
+          <span class="text-[11px] text-slate-400">點擊列檢視公式</span>
+        </div>
+
+        <div class="overflow-y-auto max-h-[300px] border border-slate-200 rounded-xl">
+          <table class="w-full text-xs text-left border-collapse">
+            <thead class="sticky top-0 bg-slate-100 text-slate-600 border-b border-slate-200 z-10">
+              <tr>
+                <th class="py-2 px-2 font-semibold">k</th>
+                <th class="py-2 px-1.5 text-right font-semibold text-blue-700">超幾何 P</th>
+                <th class="py-2 px-1.5 text-right font-semibold text-orange-700">二項 P</th>
+                <th class="py-2 px-1.5 text-right font-semibold">差值 ΔP</th>
+                <th class="py-2 px-2 text-right font-semibold text-slate-500">超幾何累積</th>
+              </tr>
+            </thead>
+            <tbody id="prob-tbody" class="divide-y divide-slate-100 font-mono">
+              <!-- 由 JS 動態生成 -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+    </section>
+  </main>
+
+  <!-- =====================================================================
+       核心統計計算、Canvas 繪圖與雙模式母體動畫引擎
+       ===================================================================== -->
+  <script>
+    // =========================================================================
+    // 1. 全域狀態變數 (母體數固定 N = 100)
+    // =========================================================================
+    const POP_N = 100;
+    let popK = 30;          // 成功球數 K (1 ~ 99)
+    let sampleN = 20;       // 抽樣次數 n (1 ~ 50)
+    let selectedK = 6;      // 當前選中檢視的成功次數 k
+
+    // 蒙地卡羅累積模擬計數
+    let mcTotal = 0;
+    let mcCountsBinom = {}; // 二項模擬次數分布
+    let mcCountsHyper = {}; // 超幾何模擬次數分布
+
+    // 單次 10x10 網格抽樣動畫狀態
+    let binomPickCounts = Array(POP_N).fill(0); // 每顆球被放回抽中的次數 (0, 1, 2...)
+    let hyperPickedSet = new Set();             // 被不放回抽出的球索引集合
+    let animTimers = [];
+
+    // =========================================================================
+    // 2. 高精度組合數與雙機率分配計算引擎 (BigInt)
+    // =========================================================================
+    function combBigInt(n, r) {
+      if (r < 0 || r > n) return 0n;
+      if (r === 0 || r === n) return 1n;
+      if (r > n - r) r = n - r;
+      let res = 1n;
+      for (let i = 1; i <= r; i++) {
+        res = (res * BigInt(n - i + 1)) / BigInt(i);
+      }
+      return res;
+    }
+
+    function ratioToFloat(numBig, denBig) {
+      if (denBig === 0n || numBig === 0n) return 0;
+      const scale = 100000000000000n; // 10^14 精度
+      return Number((numBig * scale) / denBig) / 1e14;
+    }
+
+    function computeAllDistributions() {
+      const p = popK / POP_N;
+      const q = 1 - p;
+      const totalHyperWays = combBigInt(POP_N, sampleN);
+
+      const hyperKMin = Math.max(0, sampleN - (POP_N - popK));
+      const hyperKMax = Math.min(sampleN, popK);
+
+      const rows = [];
+      let cumHyper = 0;
+
+      for (let k = 0; k <= sampleN; k++) {
+        // 1. 超幾何機率 P(X_Hyper = k)
+        let waysK = 0n;
+        let waysNK = 0n;
+        let numerWays = 0n;
+        let hyperProb = 0;
+
+        if (k >= hyperKMin && k <= hyperKMax) {
+          waysK = combBigInt(popK, k);
+          waysNK = combBigInt(POP_N - popK, sampleN - k);
+          numerWays = waysK * waysNK;
+          hyperProb = ratioToFloat(numerWays, totalHyperWays);
+        }
+        cumHyper = Math.min(1, cumHyper + hyperProb);
+
+        // 2. 二項機率 P(X_Binom = k) = C(n, k) * p^k * (1-p)^(n-k)
+        const binomWays = combBigInt(sampleN, k);
+        const binomProb = Number(binomWays) * Math.pow(p, k) * Math.pow(q, sampleN - k);
+
+        rows.push({
+          k,
+          waysK,
+          waysNK,
+          numerWays,
+          totalHyperWays,
+          binomWays,
+          hyperProb,
+          binomProb,
+          diffProb: hyperProb - binomProb,
+          cumHyper
+        });
+      }
+
+      // 統計特徵量與有限母體校正因子 FPC
+      const mean = sampleN * p;
+      const varBinom = sampleN * p * q;
+      const fpc = (POP_N - sampleN) / (POP_N - 1);
+      const varHyper = varBinom * fpc;
+
+      return {
+        p,
+        q,
+        mean,
+        varBinom,
+        varHyper,
+        sdBinom: Math.sqrt(varBinom),
+        sdHyper: Math.sqrt(varHyper),
+        fpc,
+        hyperKMin,
+        hyperKMax,
+        rows
+      };
+    }
+
+    // =========================================================================
+    // 3. 10x10 母體網格渲染與雙模式抽樣動畫
+    // =========================================================================
+    function clearAnimTimers() {
+      animTimers.forEach(t => clearTimeout(t));
+      animTimers = [];
+    }
+
+    function renderPopGrids(lastBinomIdx = -1, lastHyperIdx = -1) {
+      const gridB = document.getElementById('grid-binom');
+      const gridH = document.getElementById('grid-hyper');
+      gridB.innerHTML = '';
+      gridH.innerHTML = '';
+
+      for (let i = 0; i < POP_N; i++) {
+        const isSuccess = i < popK;
+        const ballId = isSuccess ? `R${i + 1}` : `W${i - popK + 1}`;
+
+        // --- 左側網格：取後放回（二項分配） ---
+        const pickCnt = binomPickCounts[i];
+        const cellB = document.createElement('div');
+        const isPopB = i === lastBinomIdx;
+
+        let clsB = 'relative aspect-square rounded-full flex items-center justify-center text-[9px] font-mono font-bold select-none ball-cell ';
+        if (pickCnt > 0) {
+          clsB += isSuccess
+            ? 'bg-red-600 text-white ring-2 ring-amber-400 shadow-xs '
+            : 'bg-slate-600 text-white ring-2 ring-amber-400 shadow-xs ';
+        } else {
+          clsB += isSuccess
+            ? 'bg-red-400/85 text-white/95 '
+            : 'bg-slate-200/90 text-slate-600 ';
+        }
+        if (isPopB) clsB += 'ball-pop ';
+        cellB.className = clsB;
+        cellB.title = `${ballId}（${isSuccess ? '成功球' : '失敗球'}）｜放回抽中 ${pickCnt} 次`;
+        cellB.textContent = i + 1;
+
+        // 若被抽中 >= 1 次，右上角顯示琥珀色抽中次數徽章
+        if (pickCnt > 0) {
+          const badge = document.createElement('span');
+          badge.className = 'absolute -top-1 -right-1 min-w-[13px] h-[13px] px-0.5 rounded-full bg-amber-400 text-slate-950 text-[8px] font-extrabold flex items-center justify-center shadow-2xs border border-white';
+          badge.textContent = pickCnt > 1 ? `×${pickCnt}` : '✓';
+          cellB.appendChild(badge);
+        }
+        gridB.appendChild(cellB);
+
+        // --- 右側網格：取後不放回（超幾何分配） ---
+        const isRemoved = hyperPickedSet.has(i);
+        const cellH = document.createElement('div');
+        const isPopH = i === lastHyperIdx;
+
+        let clsH = 'aspect-square rounded-full flex items-center justify-center text-[9px] font-mono font-bold select-none ball-cell ';
+        if (isRemoved) {
+          // 已抽出不放回：原位留下虛線空缺
+          clsH += isSuccess
+            ? 'border border-dashed border-red-300 bg-red-50/40 text-red-300 '
+            : 'border border-dashed border-slate-300 bg-slate-100/50 text-slate-300 ';
+        } else {
+          clsH += isSuccess
+            ? 'bg-red-500 text-white shadow-2xs '
+            : 'bg-slate-200 text-slate-600 ';
+        }
+        if (isPopH) clsH += 'ball-pop ';
+        cellH.className = clsH;
+        cellH.title = `${ballId}（${isSuccess ? '成功球' : '失敗球'}）｜${isRemoved ? '已抽出不放回' : '仍在母體中'}`;
+        cellH.textContent = isRemoved ? '' : (i + 1);
+        gridH.appendChild(cellH);
+      }
+    }
+
+    function runSingleCompareAnimation() {
+      clearAnimTimers();
+      binomPickCounts.fill(0);
+      hyperPickedSet.clear();
+      renderPopGrids();
+
+      // 1. 產生取後放回序列 (二項試驗：每次獨立從 0..99 隨機抽 1 顆)
+      const binomSeq = [];
+      for (let s = 0; s < sampleN; s++) {
+        binomSeq.push(Math.floor(Math.random() * POP_N));
+      }
+
+      // 2. 產生取後不放回序列 (超幾何試驗：Fisher-Yates 洗牌前 sampleN 顆)
+      const pool = Array.from({ length: POP_N }, (_, i) => i);
+      for (let s = 0; s < sampleN; s++) {
+        const r = s + Math.floor(Math.random() * (POP_N - s));
+        [pool[s], pool[r]] = [pool[r], pool[s]];
+      }
+      const hyperSeq = pool.slice(0, sampleN);
+
+      const stepDelay = Math.max(40, Math.min(180, Math.floor(1400 / sampleN)));
+
+      for (let step = 0; step < sampleN; step++) {
+        const tid = setTimeout(() => {
+          const bIdx = binomSeq[step];
+          const hIdx = hyperSeq[step];
+
+          binomPickCounts[bIdx]++;
+          hyperPickedSet.add(hIdx);
+
+          renderPopGrids(bIdx, hIdx);
+
+          // 計算目前抽出的紅球數
+          let bRed = 0;
+          for (let i = 0; i < popK; i++) bRed += binomPickCounts[i];
+
+          let hRed = 0;
+          hyperPickedSet.forEach(idx => { if (idx < popK) hRed++; });
+
+          const dupCount = (step + 1) - binomPickCounts.filter(c => c > 0).length;
+
+          document.getElementById('binom-draw-stat').textContent = `紅球 k = ${bRed} (${step + 1}/${sampleN})`;
+          document.getElementById('hyper-draw-stat').textContent = `紅球 k = ${hRed} (${step + 1}/${sampleN})`;
+          document.getElementById('binom-draw-note').textContent =
+            dupCount > 0 ? `已重複抽中同一顆球 ${dupCount} 次！` : `目前尚未抽到重複球（放回抽樣）`;
+
+          // 最後一步完成時，計入蒙地卡羅統計並鎖定檢視超幾何抽出的 k
+          if (step === sampleN - 1) {
+            mcCountsBinom[bRed] = (mcCountsBinom[bRed] || 0) + 1;
+            mcCountsHyper[hRed] = (mcCountsHyper[hRed] || 0) + 1;
+            mcTotal++;
+            selectedK = hRed;
+            updateAllViews();
+          }
+        }, (step + 1) * stepDelay);
+
+        animTimers.push(tid);
+      }
+    }
+
+    function runMonteCarlo500() {
+      clearAnimTimers();
+      const pool = Array.from({ length: POP_N }, (_, i) => i);
+
+      for (let sim = 0; sim < 500; sim++) {
+        // 二項模擬 (取後放回)
+        let bRed = 0;
+        for (let s = 0; s < sampleN; s++) {
+          if (Math.floor(Math.random() * POP_N) < popK) bRed++;
+        }
+        mcCountsBinom[bRed] = (mcCountsBinom[bRed] || 0) + 1;
+
+        // 超幾何模擬 (取後不放回)
+        let hRed = 0;
+        for (let s = 0; s < sampleN; s++) {
+          const r = s + Math.floor(Math.random() * (POP_N - s));
+          [pool[s], pool[r]] = [pool[r], pool[s]];
+          if (pool[s] < popK) hRed++;
+        }
+        mcCountsHyper[hRed] = (mcCountsHyper[hRed] || 0) + 1;
+        mcTotal++;
+      }
+
+      updateAllViews();
+    }
+
+    function resetMonteCarlo() {
+      clearAnimTimers();
+      mcTotal = 0;
+      mcCountsBinom = {};
+      mcCountsHyper = {};
+      binomPickCounts.fill(0);
+      hyperPickedSet.clear();
+      document.getElementById('binom-draw-stat').textContent = '紅球 k = —';
+      document.getElementById('hyper-draw-stat').textContent = '紅球 k = —';
+      document.getElementById('binom-draw-note').textContent = '數字徽章代表該球被重複抽中的次數';
+      renderPopGrids();
+      updateAllViews();
+    }
+
+    // =========================================================================
+    // 4. Canvas 高解析並列比較圖繪製引擎
+    // =========================================================================
+    const chartCanvas = document.getElementById('dist-canvas');
+    const chartCtx = chartCanvas.getContext('2d');
+    let chartHitBoxes = [];
+
+    function drawComparisonChart(dist) {
+      const wrap = document.getElementById('chart-wrap');
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = wrap.clientWidth || 580;
+      const h = wrap.clientHeight || 300;
+
+      chartCanvas.width = Math.round(w * dpr);
+      chartCanvas.height = Math.round(h * dpr);
+      chartCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      chartCtx.fillStyle = '#ffffff';
+      chartCtx.fillRect(0, 0, w, h);
+
+      // 只顯示機率大於極小值或位於核心區間的 k 範圍，讓圖表在 n=50 時依然清晰聚焦
+      const visibleRows = dist.rows.filter(r =>
+        r.hyperProb > 0.0005 || r.binomProb > 0.0005 || r.k === selectedK ||
+        (mcTotal > 0 && ((mcCountsHyper[r.k] || 0) > 0 || (mcCountsBinom[r.k] || 0) > 0))
+      );
+      const displayRows = visibleRows.length >= 3 ? visibleRows : dist.rows;
+
+      const isCompact = w < 460;
+      const padL = isCompact ? 42 : 52;
+      const padR = isCompact ? 16 : 24;
+      const padT = 38;
+      const padB = 42;
+      const plotW = w - padL - padR;
+      const plotH = h - padT - padB;
+
+      let maxProb = 0.08;
+      displayRows.forEach(r => {
+        maxProb = Math.max(maxProb, r.hyperProb, r.binomProb);
+        if (mcTotal > 0) {
+          maxProb = Math.max(maxProb, (mcCountsHyper[r.k] || 0) / mcTotal, (mcCountsBinom[r.k] || 0) / mcTotal);
+        }
+      });
+      const yMax = Math.min(1.0, Math.ceil(maxProb * 1.18 * 20) / 20);
+      const yToPy = val => padT + plotH * (1 - val / yMax);
+
+      // 1. 水平網格與 Y 軸百分比刻度
+      chartCtx.strokeStyle = '#f1f5f9';
+      chartCtx.lineWidth = 1;
+      chartCtx.fillStyle = '#64748b';
+      chartCtx.font = '500 10.5px Inter, sans-serif';
+      chartCtx.textAlign = 'right';
+      chartCtx.textBaseline = 'middle';
+
+      for (let s = 0; s <= 4; s++) {
+        const val = (yMax * s) / 4;
+        const py = yToPy(val);
+        chartCtx.beginPath();
+        chartCtx.moveTo(padL, py);
+        chartCtx.lineTo(padL + plotW, py);
+        chartCtx.stroke();
+        chartCtx.fillText(`${(val * 100).toFixed(1)}%`, padL - 7, py);
+      }
+
+      // 主座標軸
+      chartCtx.strokeStyle = '#94a3b8';
+      chartCtx.lineWidth = 1.4;
+      chartCtx.beginPath();
+      chartCtx.moveTo(padL, padT);
+      chartCtx.lineTo(padL, padT + plotH);
+      chartCtx.lineTo(padL + plotW, padT + plotH);
+      chartCtx.stroke();
+
+      // 2. 繪製超幾何藍色長條圖 & 收集二項折線點位
+      chartHitBoxes = [];
+      const numCols = displayRows.length;
+      const slotW = plotW / numCols;
+      const barW = Math.min(44, Math.max(6, slotW * 0.58));
+      const binomPts = [];
+
+      displayRows.forEach((r, idx) => {
+        const cx = padL + slotW * (idx + 0.5);
+        const by = yToPy(r.hyperProb);
+        const bh = padT + plotH - by;
+        const isSel = r.k === selectedK;
+
+        chartHitBoxes.push({
+          k: r.k,
+          x: padL + slotW * idx,
+          w: slotW
+        });
+
+        // 選中欄位淡琥珀底色高亮
+        if (isSel) {
+          chartCtx.fillStyle = 'rgba(254, 243, 199, 0.65)';
+          chartCtx.fillRect(padL + slotW * idx + 1, padT, slotW - 2, plotH);
+        }
+
+        // 超幾何分配藍色長條柱
+        chartCtx.fillStyle = isSel ? '#1d4ed8' : 'rgba(59, 130, 246, 0.72)';
+        chartCtx.fillRect(cx - barW / 2, by, barW, Math.max(1.5, bh));
+
+        if (isSel) {
+          chartCtx.strokeStyle = '#1e3a8a';
+          chartCtx.lineWidth = 1.6;
+          chartCtx.strokeRect(cx - barW / 2, by, barW, Math.max(1.5, bh));
+        }
+
+        // 蒙地卡羅模擬點 (若有執行模擬)
+        if (mcTotal > 0) {
+          const empH = yToPy((mcCountsHyper[r.k] || 0) / mcTotal);
+          chartCtx.beginPath();
+          chartCtx.arc(cx - 2.5, empH, 3.6, 0, Math.PI * 2);
+          chartCtx.fillStyle = '#0ea5e9';
+          chartCtx.fill();
+          chartCtx.strokeStyle = '#ffffff';
+          chartCtx.lineWidth = 1;
+          chartCtx.stroke();
+        }
+
+        binomPts.push({ x: cx, y: yToPy(r.binomProb), k: r.k });
+
+        // X 軸標籤 k（若柱數過多自動間隔顯示避免重疊）
+        const stepLabel = numCols > 24 ? 3 : numCols > 14 ? 2 : 1;
+        if (idx % stepLabel === 0 || isSel) {
+          chartCtx.fillStyle = isSel ? '#1d4ed8' : '#334155';
+          chartCtx.font = `${isSel ? '700' : '500'} 10.5px Inter, sans-serif`;
+          chartCtx.textAlign = 'center';
+          chartCtx.textBaseline = 'top';
+          chartCtx.fillText(`${r.k}`, cx, padT + plotH + 6);
+        }
+      });
+
+      // X 軸說明文字
+      chartCtx.fillStyle = '#64748b';
+      chartCtx.font = '500 11px "Noto Sans TC", sans-serif';
+      chartCtx.textAlign = 'center';
+      chartCtx.fillText(`抽中成功紅球次數 (k) ｜ 期望值 E(X) = ${dist.mean.toFixed(1)}`, padL + plotW / 2, padT + plotH + 23);
+
+      // 3. 繪製二項分配橘紅色折線與圓點
+      if (binomPts.length > 0) {
+        chartCtx.save();
+        chartCtx.strokeStyle = '#ea580c';
+        chartCtx.lineWidth = 2.4;
+        chartCtx.beginPath();
+        binomPts.forEach((pt, i) => (i === 0 ? chartCtx.moveTo(pt.x, pt.y) : chartCtx.lineTo(pt.x, pt.y)));
+        chartCtx.stroke();
+        chartCtx.restore();
+
+        binomPts.forEach(pt => {
+          const isSel = pt.k === selectedK;
+          chartCtx.beginPath();
+          chartCtx.arc(pt.x, pt.y, isSel ? 5.2 : 3.6, 0, Math.PI * 2);
+          chartCtx.fillStyle = '#ea580c';
+          chartCtx.fill();
+          chartCtx.lineWidth = 1.4;
+          chartCtx.strokeStyle = '#ffffff';
+          chartCtx.stroke();
+        });
+      }
+
+      // 4. 頂部圖例列
+      let lx = padL;
+      const ly = 15;
+      chartCtx.font = '600 11px "Noto Sans TC", sans-serif';
+      chartCtx.textAlign = 'left';
+      chartCtx.textBaseline = 'middle';
+
+      // 超幾何圖例
+      chartCtx.fillStyle = 'rgba(59, 130, 246, 0.85)';
+      chartCtx.fillRect(lx, ly - 5, 11, 10);
+      chartCtx.fillStyle = '#1e3a8a';
+      chartCtx.fillText('超幾何 H(100, K, n) 不放回', lx + 15, ly);
+      lx += isCompact ? 132 : 156;
+
+      // 二項圖例
+      chartCtx.strokeStyle = '#ea580c';
+      chartCtx.lineWidth = 2.4;
+      chartCtx.beginPath();
+      chartCtx.moveTo(lx, ly);
+      chartCtx.lineTo(lx + 14, ly);
+      chartCtx.stroke();
+      chartCtx.beginPath();
+      chartCtx.arc(lx + 7, ly, 3.5, 0, Math.PI * 2);
+      chartCtx.fillStyle = '#ea580c';
+      chartCtx.fill();
+      chartCtx.fillStyle = '#9a3412';
+      chartCtx.fillText('二項 B(n, K/100) 放回', lx + 18, ly);
+    }
+
+    // =========================================================================
+    // 5. 更新右側統計看板、公式拆解卡與完整機率明細表
+    // =========================================================================
+    function updateAllViews() {
+      const dist = computeAllDistributions();
+
+      // 更新頂部經驗法則橫幅
+      const ratioPct = (sampleN / POP_N) * 100;
+      const banner = document.getElementById('rule-banner');
+      const dot = document.getElementById('rule-dot');
+      const ruleTxt = document.getElementById('rule-text');
+      const ruleBadge = document.getElementById('rule-badge');
+
+      if (sampleN <= 5) {
+        banner.className = 'px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 text-emerald-900';
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0';
+        ruleTxt.innerHTML = `目前抽樣比例 <strong>n / N = ${ratioPct.toFixed(1)}%（≤ 5%）</strong>：符合統計經驗法則，不放回對母體組成影響極微，二項分配與超幾何分配高度近似！`;
+        ruleBadge.className = 'font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-emerald-200/80 text-emerald-950 shrink-0';
+        ruleBadge.textContent = '符合 5% 近似';
+      } else {
+        banner.className = 'px-3 py-2 rounded-xl text-xs flex items-center justify-between gap-2 bg-amber-50 border border-amber-200 text-amber-900';
+        dot.className = 'w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0';
+        ruleTxt.innerHTML = `目前抽樣比例 <strong>n / N = ${ratioPct.toFixed(1)}%（&gt; 5%）</strong>：不放回效應不可忽略，超幾何分布峰度更高、變異數縮減為二項分布的 <strong>${(dist.fpc * 100).toFixed(1)}%</strong>。`;
+        ruleBadge.className = 'font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-amber-200/80 text-amber-950 shrink-0';
+        ruleBadge.textContent = '差異明顯';
+      }
+
+      // 更新蒙地卡羅計數顯示
+      document.getElementById('mc-count-lbl').textContent = mcTotal.toLocaleString();
+
+      // 更新動差與 FPC 看板
+      document.getElementById('stat-fpc').textContent = dist.fpc.toFixed(4);
+      document.getElementById('stat-mean-b').textContent = dist.mean.toFixed(3);
+      document.getElementById('stat-mean-h').textContent = dist.mean.toFixed(3);
+      document.getElementById('stat-var-b').textContent = dist.varBinom.toFixed(3);
+      document.getElementById('stat-var-h').textContent = dist.varHyper.toFixed(3);
+      document.getElementById('stat-sd-b').textContent = dist.sdBinom.toFixed(3);
+      document.getElementById('stat-sd-h').textContent = dist.sdHyper.toFixed(3);
+
+      document.getElementById('fpc-n-txt').textContent = sampleN;
+      document.getElementById('fpc-val-txt').textContent = dist.fpc.toFixed(4);
+      document.getElementById('fpc-explain').textContent =
+        `兩者期望值完全相等（皆為 ${dist.mean.toFixed(2)} 顆紅球），但超幾何變異數是二項變異數的 ${(dist.fpc * 100).toFixed(1)}%，顯示不放回抽樣更集中、極端機率更小。`;
+
+      // 確保 selectedK 合法
+      if (selectedK < 0 || selectedK > sampleN) {
+        selectedK = Math.round(dist.mean);
+      }
+
+      // 更新單點公式拆解卡片
+      const row = dist.rows[selectedK];
+      document.getElementById('k-detail-badge').textContent = `k = ${row.k}`;
+
+      const isImpossibleHyper = row.k < dist.hyperKMin || row.k > dist.hyperKMax;
+      const diffSign = row.diffProb >= 0 ? '+' : '';
+
+      document.getElementById('k-detail-content').innerHTML = `
+        <div class="grid grid-cols-2 gap-2 text-center">
+          <div class="bg-blue-50/80 border border-blue-200 rounded-lg p-2">
+            <div class="text-[11px] font-semibold text-blue-800">超幾何機率 P(X_H = ${row.k})</div>
+            <div class="text-sm font-mono font-bold text-blue-700 mt-0.5">${(row.hyperProb * 100).toFixed(3)}%</div>
+          </div>
+          <div class="bg-orange-50/80 border border-orange-200 rounded-lg p-2">
+            <div class="text-[11px] font-semibold text-orange-800">二項機率 P(X_B = ${row.k})</div>
+            <div class="text-sm font-mono font-bold text-orange-700 mt-0.5">${(row.binomProb * 100).toFixed(3)}%</div>
+          </div>
+        </div>
+        <div class="font-mono text-[11px] bg-slate-50 p-2 rounded-lg border border-slate-200/80 space-y-1">
+          <div>
+            <strong class="text-blue-700">超幾何公式：</strong>
+            ${isImpossibleHyper
+              ? `<span class="text-red-600 font-bold">0（母體僅 ${popK} 紅 / ${POP_N - popK} 白，不可能抽出此組合）</span>`
+              : `[C(${popK}, ${row.k}) × C(${POP_N - popK}, ${sampleN - row.k})] / C(100, ${sampleN})`}
+          </div>
+          <div>
+            <strong class="text-orange-700">二項公式：</strong>
+            C(${sampleN}, ${row.k}) × (${dist.p.toFixed(2)})<sup>${row.k}</sup> × (${dist.q.toFixed(2)})<sup>${sampleN - row.k}</sup>
+          </div>
+          <div class="pt-1 border-t border-slate-200/70 flex justify-between">
+            <span>兩者機率差值 ΔP (超幾何 − 二項)：</span>
+            <strong class="${Math.abs(row.diffProb) < 0.005 ? 'text-emerald-700' : 'text-slate-900'}">${diffSign}${(row.diffProb * 100).toFixed(3)}%</strong>
+          </div>
+        </div>
+      `;
+
+      // 更新完整機率明細表
+      document.getElementById('tbl-range-lbl').textContent = `0 ~ ${sampleN}`;
+      const tbody = document.getElementById('prob-tbody');
+      tbody.innerHTML = '';
+
+      dist.rows.forEach(r => {
+        const isSel = r.k === selectedK;
+        const dSign = r.diffProb >= 0 ? '+' : '';
+        const tr = document.createElement('tr');
+        tr.className = isSel
+          ? 'bg-amber-100/90 font-bold text-amber-950 cursor-pointer'
+          : 'hover:bg-slate-50 text-slate-700 cursor-pointer transition';
+
+        tr.innerHTML = `
+          <td class="py-1.5 px-2">${r.k}</td>
+          <td class="py-1.5 px-1.5 text-right font-bold text-blue-700">${(r.hyperProb * 100).toFixed(2)}%</td>
+          <td class="py-1.5 px-1.5 text-right text-orange-700">${(r.binomProb * 100).toFixed(2)}%</td>
+          <td class="py-1.5 px-1.5 text-right ${Math.abs(r.diffProb) >= 0.01 ? 'text-slate-900 font-semibold' : 'text-slate-400'}">${dSign}${(r.diffProb * 100).toFixed(2)}%</td>
+          <td class="py-1.5 px-2 text-right text-slate-500">${(r.cumHyper * 100).toFixed(1)}%</td>
+        `;
+
+        tr.addEventListener('click', () => {
+          selectedK = r.k;
+          updateAllViews();
+        });
+        tbody.appendChild(tr);
+      });
+
+      // 重繪並列機率比較圖
+      drawComparisonChart(dist);
+    }
+
+    // =========================================================================
+    // 6. 參數同步與互動事件綁定
+    // =========================================================================
+    function syncParameterLabels() {
+      document.getElementById('slider-K').value = popK;
+      document.getElementById('slider-n').value = sampleN;
+      document.getElementById('val-K').textContent = popK;
+      document.getElementById('val-p').textContent = (popK / POP_N).toFixed(2);
+      document.getElementById('lbl-fail-count').textContent = `失敗球 N−K = ${POP_N - popK}`;
+      document.getElementById('val-n').textContent = sampleN;
+      document.getElementById('val-ratio').textContent = `${sampleN}%`;
+      document.getElementById('grid-n-lbl').textContent = sampleN;
+    }
+
+    function applyScenario(newK, newn) {
+      popK = newK;
+      sampleN = newn;
+      selectedK = Math.round(sampleN * (popK / POP_N));
+      syncParameterLabels();
+      resetMonteCarlo();
+    }
+
+    // 點擊比較圖柱子鎖定 k 值
+    chartCanvas.addEventListener('click', e => {
+      const rect = chartCanvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      for (const box of chartHitBoxes) {
+        if (x >= box.x && x <= box.x + box.w) {
+          selectedK = box.k;
+          updateAllViews();
+          return;
+        }
+      }
+    });
+
+    window.addEventListener('load', () => {
+      syncParameterLabels();
+      renderPopGrids();
+      updateAllViews();
+
+      // 滑桿即時連動
+      document.getElementById('slider-K').addEventListener('input', e => {
+        popK = parseInt(e.target.value, 10);
+        selectedK = Math.round(sampleN * (popK / POP_N));
+        syncParameterLabels();
+        resetMonteCarlo();
+      });
+
+      document.getElementById('slider-n').addEventListener('input', e => {
+        sampleN = parseInt(e.target.value, 10);
+        selectedK = Math.round(sampleN * (popK / POP_N));
+        syncParameterLabels();
+        resetMonteCarlo();
+      });
+
+      // 三組快速教學情境按鈕
+      document.getElementById('preset-a').addEventListener('click', () => applyScenario(30, 20));
+      document.getElementById('preset-b').addEventListener('click', () => applyScenario(30, 5));
+      document.getElementById('preset-c').addEventListener('click', () => applyScenario(40, 50));
+
+      // 單次抽樣比較動畫與 500 次蒙地卡羅模擬
+      document.getElementById('btn-single-draw').addEventListener('click', runSingleCompareAnimation);
+      document.getElementById('btn-mc-500').addEventListener('click', runMonteCarlo500);
+      document.getElementById('btn-mc-reset').addEventListener('click', resetMonteCarlo);
+
+      window.addEventListener('resize', () => {
+        updateAllViews();
+      });
+    });
+  </script>
+</body>
+</html>
